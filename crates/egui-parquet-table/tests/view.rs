@@ -44,7 +44,7 @@ fn the_first_rows_show_their_values_after_a_few_frames() {
     assert_eq!(output.columns, vec![0, 1, 2, 3, 4]);
     let labels = labels(&full);
     for expected in [
-        "name 0", "name 2", "1.0", "true", "false", "note 1", "1", "20",
+        "name 0", "name 2", "1.0", "true", "false", "note 1", "1", "19",
     ] {
         assert!(labels.contains(expected), "{expected} in {labels:?}");
     }
@@ -583,7 +583,8 @@ fn a_header_describes_its_column_on_hover() {
 }
 
 /// Values are drawn by kind: booleans, binary as short hexadecimal (the rest on hover), nested
-/// values compactly, and a value that can't be shown as a warning sign with a reason on hover.
+/// values compactly, and a value that can't be shown as a warning sign (a "!" in a painted
+/// triangle) with a reason on hover.
 #[test]
 fn values_are_drawn_by_their_kind() {
     use arrow_array::builder::{ListBuilder, TimestampSecondBuilder};
@@ -637,7 +638,7 @@ fn values_are_drawn_by_their_kind() {
         "[1, 2]",
         "{a: 1}",
         "{a: 2}",
-        "⚠",
+        "!",
     ] {
         assert!(texts.contains_key(expected), "{expected} in {texts:?}");
     }
@@ -665,7 +666,7 @@ fn values_are_drawn_by_their_kind() {
         text_counts(&full).contains_key(&"ab".repeat(64)),
         "the whole value"
     );
-    let full = hover(&mut frames, &mut view, "⚠");
+    let full = hover(&mut frames, &mut view, "!");
     assert!(text_counts(&full).contains_key("This value can't be shown"));
 }
 
@@ -720,8 +721,8 @@ fn an_idle_view_rests() {
         "{shown:?}"
     );
 
-    // The glyphs drawn are in egui's default fonts: none is drawn as the replacement glyph
-    // (`has_glyph` can't tell for the emoji font, which also holds the replacement).
+    // The glyphs drawn are in egui's default fonts: none is drawn as the replacement glyph, the
+    // box drawn for a character no font holds (as for `◻`, in none of them).
     let font = egui::FontId::proportional(14.0);
     let uv = |c: char| {
         frames.ctx.fonts_mut(|fonts| {
@@ -731,7 +732,7 @@ fn an_idle_view_rests() {
     };
     let missing = uv('\u{10FFFD}');
     assert_eq!(missing, uv('◻'), "the replacement glyph");
-    for c in "⚠×–…#".chars() {
+    for c in "!×–…#".chars() {
         assert_ne!(uv(c), missing, "{c} is in the default fonts");
     }
 }

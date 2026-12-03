@@ -32,9 +32,9 @@ brotli = { version = "9.0.0", default-features = false, features = ["std"] }
 lz4_flex = { version = "0.14.0", default-features = false, features = ["std", "frame"] }
 # The widget.
 parquet-table-core = { version = "0.1.0", path = "crates/parquet-table-core" }
-egui = "0.36.2"
-egui-table-kit = { version = "0.8.0", git = "https://github.com/xangelix/egui-table-kit", rev = "48c9f211d96eb5b96a2d10fbf6f0e160395eeab9" }
-eframe = "0.36.2"
+egui = "0.38.0"
+egui-table-kit = "0.11.0"
+eframe = "0.38.0"
 
 [workspace.lints.rust]
 missing_docs = "deny"

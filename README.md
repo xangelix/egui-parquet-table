@@ -63,7 +63,8 @@ input. It has:
 
 - a sticky row-number column, values styled by Arrow type (numbers right-aligned in
   monospace, nulls dimmed and italic, binary as short hex, nested values compact, long text cut
-  with the rest on hover, undisplayable values as `⚠`), starting widths by type, resizable;
+  with the rest on hover, undisplayable values as a painted warning sign), starting widths by
+  type, resizable;
 - column descriptions on the headers (types, codecs, sizes, nulls, range);
 - a toolbar: size, Go to row, a column chooser (hidden columns are never fetched), Copy (the
   selected rows' loaded cells as TSV with a header row, bounded, saying what was left out), and

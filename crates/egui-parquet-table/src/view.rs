@@ -635,7 +635,7 @@ impl TableView {
                 Column::new(width)
                     .range(MIN_COLUMN_WIDTH..=f32::INFINITY)
                     .resizable(true)
-                    .id(egui::Id::new((self.id.as_str(), provider_column)))
+                    .id(egui::Id::unique((self.id.as_str(), provider_column)))
             })
             .collect();
 

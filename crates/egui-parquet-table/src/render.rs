@@ -1,7 +1,10 @@
 //! How cells look: what kind of value a column holds (from its Arrow type), its default width,
 //! and how a value, a null, an undisplayable value, or a row number is drawn.
 
-use egui::{Align, Color32, Layout, Response, RichText, Ui};
+use egui::{
+    Align, Align2, Color32, FontId, Layout, Response, RichText, Role, Sense, Shape, Stroke,
+    TextStyle, Ui, Vec2, WidgetInfo, pos2,
+};
 use egui_table_kit::layout::CellInfo;
 use egui_table_kit::operations::Row;
 use parquet_table_core::CellText;
@@ -13,6 +16,9 @@ use crate::style::Paint;
 /// The most characters of a binary value's hexadecimal drawn in its cell (16 bytes); the rest
 /// is on hover.
 const BINARY_CHARS: usize = 32;
+
+/// Why a value's cell shows a warning sign (on hover).
+const INVALID: &str = "This value can't be shown";
 
 /// The widest a column starts, however long its name.
 const MAX_START_WIDTH: f32 = 320.0;
@@ -194,6 +200,41 @@ fn label(ui: &mut Ui, text: RichText, right: bool, elided_tooltip: bool) -> Resp
     .inner
 }
 
+/// Draws a warning sign in the cell, on the left or the right: a triangle around "!", painted,
+/// since egui's default fonts have no "⚠" (its emoji fonts are opt-in since egui 0.37).
+fn warning(ui: &mut Ui, right: bool) -> Response {
+    let layout = if right {
+        Layout::right_to_left(Align::Center)
+    } else {
+        Layout::left_to_right(Align::Center)
+    };
+    ui.with_layout(layout, |ui| {
+        let size = ui.text_style_height(&TextStyle::Body);
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, INVALID));
+        if ui.is_rect_visible(rect) {
+            let color = ui.visuals().warn_fg_color;
+            let sign = rect.shrink(1.0);
+            let triangle = vec![
+                pos2(sign.center().x, sign.top()),
+                sign.right_bottom(),
+                sign.left_bottom(),
+            ];
+            let painter = ui.painter();
+            painter.add(Shape::closed_line(triangle, Stroke::new(1.0, color)));
+            painter.text(
+                pos2(sign.center().x, sign.top() + sign.height() * 0.62),
+                Align2::CENTER_CENTER,
+                "!",
+                FontId::proportional(size * 0.6),
+                color,
+            );
+        }
+        response
+    })
+    .inner
+}
+
 /// The custom cell renderer handed to the kit: row numbers in column 0, values elsewhere. Asks
 /// nothing of the source: values come from the engine's cache through the adapter.
 pub(crate) fn cell(
@@ -218,10 +259,7 @@ pub(crate) fn cell(
             let text = RichText::new("null").italics().color(paint.muted);
             label(ui, text, kind.right_aligned(), false)
         }
-        CellText::Invalid => {
-            let text = RichText::new("⚠").color(ui.visuals().warn_fg_color);
-            label(ui, text, kind.right_aligned(), false).on_hover_text("This value can't be shown")
-        }
+        CellText::Invalid => warning(ui, kind.right_aligned()).on_hover_text(INVALID),
         CellText::Text { text, truncated } => {
             let color = match kind {
                 Kind::Boolean if text == "true" => paint.accent,
@@ -242,7 +280,7 @@ pub(crate) fn cell(
                             ui.label(text.as_str());
                         }
                         _ => {
-                            ui.label("This value can't be shown");
+                            ui.label(INVALID);
                         }
                     }
                 })
