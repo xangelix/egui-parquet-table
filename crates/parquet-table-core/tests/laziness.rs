@@ -139,10 +139,21 @@ fn a_block_reads_only_the_pages_holding_its_rows() {
         for range in counting.ranges() {
             assert!(range.start >= chunk.start && range.end <= chunk.end);
         }
+        // The dictionary page is read only when the pages holding the rows need it: `parquet`
+        // (60.2 on) reads a skipped dictionary page once a data page is dictionary-encoded.
+        // `text` holds a distinct string per row, so its dictionary outgrows the writer's
+        // limit and its later pages are plain: that block reads no dictionary.
+        let dictionary_read = counting.ranges().iter().any(|r| r.start == chunk.start);
+        assert_eq!(
+            dictionary_read,
+            name != "text",
+            "{name}: the dictionary page read"
+        );
+        let dictionary = if dictionary_read { dictionary } else { 0 };
         assert_eq!(
             counting.bytes(),
             dictionary + pages,
-            "{name}: read exactly the dictionary and the pages holding the rows"
+            "{name}: read exactly the pages holding the rows, and the dictionary when they need it"
         );
         assert!(pages * 20 < chunk.end - chunk.start, "{name}");
         let (first_bytes, first_reads) = (counting.bytes(), counting.calls());

@@ -10,7 +10,10 @@
 //! as the start of a `get_bytes` page read (with one). Each header is parsed here first
 //! and refused when its sizes exceed the limits or contradict its column chunk, and the
 //! pages of codecs whose decoders read to the end are trial-decompressed with a bound (see
-//! [`super::expansion`]).
+//! [`super::expansion`]). Without a page index, a `get_bytes` read must be the data of the
+//! page whose header was read last, or of the chunk's dictionary page: the crate (60.2 on)
+//! skips a dictionary page by its header and reads its data only once a data page needs
+//! it, after the headers of the pages in between.
 
 use core::ops::Range;
 use std::collections::VecDeque;
@@ -188,6 +191,30 @@ struct State {
     window_total: u64,
     /// One pending header per region.
     pending: Vec<Option<Pending>>,
+    /// Per region: the dictionary page whose header was read and whose data was not yet.
+    dictionaries: Vec<Option<Pending>>,
+}
+
+impl State {
+    /// The page whose data a read of `len` bytes at `start` in region `index` is: the page
+    /// whose header was read last, or else the region's dictionary page. Taken: a page's
+    /// data is read once.
+    fn expected(&mut self, index: usize, start: u64, len: u64) -> Option<Pending> {
+        let matches = |p: &mut Pending| p.data_start == start && p.compressed == len;
+        let page = self
+            .pending
+            .get_mut(index)
+            .and_then(|slot| slot.take_if(matches));
+        match (page, self.dictionaries.get_mut(index)) {
+            (Some(page), Some(dictionary)) if page.dictionary => {
+                *dictionary = None;
+                Some(page)
+            }
+            (Some(page), _) => Some(page),
+            (None, Some(dictionary)) => dictionary.take_if(matches),
+            (None, None) => None,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -223,6 +250,7 @@ impl<B: ByteSource> Adapter<B> {
         regions: Vec<Region>,
     ) -> Self {
         let pending = vec![None; regions.len()];
+        let dictionaries = vec![None; regions.len()];
         Self(Arc::new(Inner {
             shared,
             cancel,
@@ -230,6 +258,7 @@ impl<B: ByteSource> Adapter<B> {
             regions,
             state: Mutex::new(State {
                 pending,
+                dictionaries,
                 ..State::default()
             }),
             failure: OnceLock::new(),
@@ -465,7 +494,13 @@ impl<B: ByteSource> Adapter<B> {
                         limit: Self::expansion_plan(&info, guard).map(|p| p.1),
                         dictionary: info.page_type == 2,
                     };
-                    if let Some(slot) = self.lock()?.pending.get_mut(index) {
+                    let mut state = self.lock()?;
+                    if let Some(slot) = state.pending.get_mut(index) {
+                        *slot = Some(pending);
+                    }
+                    if pending.dictionary
+                        && let Some(slot) = state.dictionaries.get_mut(index)
+                    {
                         *slot = Some(pending);
                     }
                     return Ok(bytes.slice(..info.header_len));
@@ -529,10 +564,11 @@ impl<B: ByteSource> Adapter<B> {
             }
             return Ok(bytes);
         }
-        // Without one, a data read follows the header read of the same page.
-        let pending = self.lock()?.pending.get_mut(index).and_then(Option::take);
-        match pending {
-            Some(p) if p.data_start == start && p.compressed == len => {
+        // Without one, a data read follows the header read of the same page, or is the data
+        // of the chunk's dictionary page, read once a data page needs it.
+        let expected = self.lock()?.expected(index, start, len);
+        match expected {
+            Some(p) => {
                 if p.dictionary
                     && let Some(bytes) = shared.cached_dictionary(start, len)
                 {
@@ -547,10 +583,10 @@ impl<B: ByteSource> Adapter<B> {
                 }
                 Ok(bytes)
             }
-            _ if expansion::needs_check(guard.codec) => {
+            None if expansion::needs_check(guard.codec) => {
                 Err(malformed("an unexpected read inside a column chunk"))
             }
-            _ => self.read(start..end),
+            None => self.read(start..end),
         }
     }
 }
@@ -645,6 +681,45 @@ mod tests {
             std::io::Read::read(&mut header, &mut buf).is_err(),
             "index regions have no page headers"
         );
+    }
+
+    #[test]
+    fn a_dictionary_page_may_be_read_after_later_headers() {
+        // `parquet` (60.2 on) skips a dictionary page by its header and reads its data only
+        // once a data page needs it, after the headers of the pages in between.
+        let page = |data_start, compressed, dictionary| Pending {
+            data_start,
+            compressed,
+            levels: 0,
+            limit: None,
+            dictionary,
+        };
+        let dictionary = page(10, 100, true);
+        let mut state = State {
+            pending: vec![Some(dictionary)],
+            dictionaries: vec![Some(dictionary)],
+            ..State::default()
+        };
+        // The next page's header replaces the pending one; its data is read right after.
+        state.pending[0] = Some(page(130, 50, false));
+        assert!(
+            state.expected(0, 10, 99).is_none(),
+            "not the dictionary's length"
+        );
+        assert_eq!(state.expected(0, 130, 50).map(|p| p.data_start), Some(130));
+        assert!(
+            state.expected(0, 130, 50).is_none(),
+            "a page's data is read once"
+        );
+        // Then the dictionary page's data, once.
+        assert_eq!(state.expected(0, 10, 100).map(|p| p.dictionary), Some(true));
+        assert!(state.expected(0, 10, 100).is_none());
+        // Read right after its header, it is not expected again either.
+        state.pending[0] = Some(dictionary);
+        state.dictionaries[0] = Some(dictionary);
+        assert!(state.expected(0, 10, 100).is_some());
+        assert!(state.expected(0, 10, 100).is_none());
+        assert!(state.expected(1, 10, 100).is_none(), "another region");
     }
 
     #[test]

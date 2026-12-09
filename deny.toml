@@ -1,0 +1,115 @@
+# cargo-deny policy (`cargo deny --locked check`): CI runs it on every change
+# (.github/workflows/ci.yml) and the advisories part daily against the moving
+# advisory database (.github/workflows/advisories.yml).
+#
+# Every exception below names its reason; adding one is a reviewed change.
+
+[graph]
+# Every target the widget is built for: native desktops and the browser.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+    "wasm32-unknown-unknown",
+]
+# Every feature, and the dev-dependencies too (eframe runs the example and
+# the tests), so that advisories cover everything this repository builds.
+all-features = true
+exclude-dev = false
+
+[output]
+feature-depth = 1
+
+# ---------------------------------------------------------------------------
+# Advisories (RustSec)
+# ---------------------------------------------------------------------------
+[advisories]
+# Vulnerabilities always fail; yanked, unmaintained and unsound crates fail
+# as well.
+yanked = "deny"
+unmaintained = "all"
+unsound = "all"
+# An exception that no longer matches anything fails, so none outlives its
+# reason.
+unused-ignored-advisory = "deny"
+ignore = [
+    # chrono 0.4.45: unmaintained, informational, no patched version. Arrow 60
+    # requires it (arrow-array, arrow-cast), so there is no fix to move to
+    # today. Accepted, time-boxed: review by 2027-02-15 (remove it once Arrow
+    # leaves chrono, or re-triage).
+    { id = "RUSTSEC-2026-0543", reason = "chrono 0.4.45 unmaintained: informational, no patched version; only through Arrow 60, which requires it; no fix to move to; accepted, time-boxed until 2027-02-15" },
+    # zvariant, zbus_names and zvariant_derive were merged into zbus 6, which
+    # their advisories name as the migration. They reach this repository only
+    # through eframe, a dev-dependency (the example and the tests), by way of
+    # its Linux accessibility support (accesskit_unix -> atspi -> zbus 5), and
+    # no release of those crates uses zbus 6 yet: no safe upgrade exists.
+    # Remove these when they do.
+    { id = "RUSTSEC-2026-0370", reason = "zvariant merged into zbus 6; dev-only, via eframe's AT-SPI stack (zbus 5); no upgrade yet" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names merged into zbus 6; dev-only, via eframe's AT-SPI stack (zbus 5); no upgrade yet" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive merged into zbus 6; dev-only, via eframe's AT-SPI stack (zbus 5); no upgrade yet" },
+    # ttf-parser 0.25.1: unmaintained, informational, no patched version. It
+    # reaches this repository only through eframe, a dev-dependency, by way of
+    # winit's Wayland window decorations (sctk-adwaita -> ab_glyph ->
+    # owned_ttf_parser), and no release of those crates has moved off it yet.
+    # Remove this when they do.
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained; dev-only, via eframe's Wayland decorations (sctk-adwaita, ab_glyph); no upgrade yet" },
+]
+
+# ---------------------------------------------------------------------------
+# Licenses
+# ---------------------------------------------------------------------------
+[licenses]
+confidence-threshold = 0.93
+# Permissive licenses only, and only those the dependency graph needs.
+# Licenses that appear only as an alternative in an `OR` expression are not
+# listed: the other alternative satisfies the expression. Adding a license
+# here is a reviewed change.
+allow = [
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "MIT",
+    # The ICU4X crates under url/idna, and unicode-ident.
+    "Unicode-3.0",
+    # foldhash, slotmap, zlib-rs and others.
+    "Zlib",
+]
+exceptions = [
+    # egui's bundled fonts: Ubuntu Light under the Ubuntu Font Licence, the
+    # emoji under the SIL Open Font License. Both permissive.
+    { crate = "epaint_default_fonts", allow = ["OFL-1.1", "Ubuntu-font-1.0"] },
+    # zstd's C library (Parquet's zstd codec): its legacy-format decoders are
+    # BSD-2-Clause, beside the BSD-3-Clause of the rest.
+    { crate = "zstd-sys", allow = ["BSD-2-Clause"] },
+    # The Keccak that const-random's procedural macro runs inside the
+    # compiler to seed Arrow's hash tables on WebAssembly (CC0, public
+    # domain): build time only, never in a binary.
+    { crate = "tiny-keccak", allow = ["CC0-1.0"] },
+]
+
+[licenses.private]
+# The workspace crates (MIT) are checked like every other crate.
+ignore = false
+registries = []
+
+# ---------------------------------------------------------------------------
+# Bans
+# ---------------------------------------------------------------------------
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# The path dependency between the two crates carries a version.
+allow-wildcard-paths = true
+highlight = "all"
+
+# ---------------------------------------------------------------------------
+# Sources
+# ---------------------------------------------------------------------------
+[sources]
+# crates.io only: no other registry, no git dependencies.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

@@ -1,0 +1,86 @@
+# Dependabot version updates: weekly, for the cargo workspace and the GitHub
+# Actions workflows. Patch and minor releases come in separate pull
+# requests, so a release that breaks the build holds back only its own kind;
+# the crates that must move together, or have broken builds elsewhere, come
+# in small groups of their own; any other major comes alone.
+#
+# Security updates are never grouped: every group applies to version updates
+# only (`applies-to`), so each security update comes in a pull request of
+# its own as soon as its advisory is out.
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [patch]
+      actions-minor:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor]
+    commit-message:
+      prefix: ci(meta)
+
+  # Every crate in the lockfile, the transitive ones too (`dependency-type:
+  # all`), so the lockfile keeps the newest releases and the small groups
+  # have members.
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    allow:
+      - dependency-type: all
+    ignore:
+      # zeroize 1.9.2 is skipped on purpose (a known regression); later
+      # releases are proposed as usual. "=1.9.2" is that one version: a bare
+      # "1.9.2" is a caret range in Cargo's syntax and would hold back every
+      # later 1.x release too.
+      - dependency-name: zeroize
+        versions: ["=1.9.2"]
+    groups:
+      # The first group that matches a crate wins, and the small ones come
+      # first.
+      #
+      # Families whose crates must move together, majors included: one
+      # crate of the family on a new major alone does not build. Arrow and
+      # Parquet release all their crates with one version; egui and eframe
+      # release together, and egui-table-kit follows egui's major.
+      cargo-arrow:
+        applies-to: version-updates
+        patterns: ["arrow", "arrow-*", "parquet"]
+        update-types: [major, minor, patch]
+      cargo-egui:
+        applies-to: version-updates
+        patterns: ["egui", "eframe", "egui-table-kit"]
+        update-types: [major, minor, patch]
+      # Crates that have broken builds elsewhere: minor and patch releases
+      # only (their majors stay separate, each a reviewed API change).
+      cargo-syn:
+        applies-to: version-updates
+        patterns: ["bindgen", "prettyplease", "syn", "proc-macro2", "quote"]
+        update-types: [minor, patch]
+      cargo-zstd:
+        applies-to: version-updates
+        patterns: ["zstd", "zstd-safe", "zstd-sys"]
+        update-types: [minor, patch]
+      cargo-windows:
+        applies-to: version-updates
+        patterns: ["windows-sys", "windows-link", "windows-targets", "windows_*"]
+        update-types: [minor, patch]
+      cargo-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [patch]
+      cargo-minor:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor]
+    commit-message:
+      prefix: chore(meta/deps)
