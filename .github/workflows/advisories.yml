@@ -1,0 +1,49 @@
+# Daily, against the moving RustSec advisory database: `cargo deny check
+# advisories` over Cargo.lock (deny.toml: vulnerabilities, yanked,
+# unmaintained and unsound crates all fail), so a new advisory or a yanked
+# release shows up without waiting for a change here. CI (ci.yml) runs the
+# same check on every change; this workflow also runs when it changes
+# itself, and on demand.
+name: Advisories
+
+on:
+  schedule:
+    - cron: "37 5 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/advisories.yml
+
+permissions: {}
+
+concurrency:
+  group: advisories-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_NET_RETRY: "10"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  advisories:
+    name: cargo deny check advisories
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+          disable-sudo-and-containers: true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install cargo-deny (pinned, SHA-256 verified)
+        run: scripts/ci/install-tool.sh cargo-deny
+      - name: cargo deny check advisories
+        run: cargo deny --locked check advisories
