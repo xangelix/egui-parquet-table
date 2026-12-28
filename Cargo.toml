@@ -33,7 +33,7 @@ lz4_flex = { version = "0.14.2", default-features = false, features = ["std", "f
 # The widget.
 parquet-table-core = { version = "0.1.0", path = "crates/parquet-table-core" }
 egui = "0.38.0"
-egui-table-kit = "0.11.0"
+egui-table-kit = "0.13.1"
 eframe = "0.38.0"
 
 [workspace.lints.rust]
